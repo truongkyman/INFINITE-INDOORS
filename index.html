@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>The Infinite Indoor Recess</title>
+  <style>
+    :root {
+      box-sizing: border-box;
+      padding-top: env(safe-area-inset-top, 0px);
+      padding-bottom: env(safe-area-inset-bottom, 0px)
+    }
+
+    html,
+    body {
+      height: 100%;
+      margin: 0;
+      background: #07090d;
+      color: #cfe;
+      font-family: "Courier New", monospace
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center
+    }
+
+    canvas {
+      width: 100%;
+      max-width: 960px;
+      aspect-ratio: 16/9;
+      background: #000;
+      touch-action: none
+    }
+
+    #pad {
+      display: flex;
+      gap: 10px;
+      margin-top: 8px
+    }
+
+    #pad button {
+      font: inherit;
+      font-size: 20px;
+      padding: 12px 22px;
+      background: #12261c;
+      color: #cfe;
+      border: 1px solid #4a7;
+      border-radius: 8px;
+      touch-action: manipulation;
+      user-select: none
+    }
+
+    small {
+      opacity: .55;
+      margin-top: 6px
+    }
+  </style>
+</head>
+
+<body>
+  <canvas id="c"></canvas>
+  <div id="pad"><button id="bl">◀</button><button id="bu">▲</button><button id="bd">▼</button><button
+      id="br">▶</button><button id="bp">pinch</button></div>
+  <small>W/S or ▲▼: move · A/D or ◀▶: strafe · Space: pinch yourself awake</small>
+  <script>
+    const C = document.getElementById('c'), X = C.getContext('2d'), W = 800, H = 450; C.width = W; C.height = H;
+    const DAY = 20, NIGHT = 40, K = {}; let mL = 0, mR = 0, mP = 0, mU = 0, mD = 0, S = {mode: 'title'};
+    const h = n => {n = Math.sin(n * 127.1 + 311.7) * 43758.5453; return n - Math.floor(n)};
+    const rnd = a => a[Math.floor(Math.random() * a.length)];
+    const ITEMS = [['✏️', 'The neon pencil is chewed at one end. They did that when they were nervous.'], ['🥚', 'The tamagotchi still beeps. It has been hungry for years.'], ['🍦', 'Half-melted ice cream. Two spoons. One is missing.'], ['🧩', 'A puzzle. One piece was always missing. You both pretended not to notice.'], ['⚽', 'The ball rolls left every time, like it wants to go home.'], ['🍿', 'Popcorn. Someone saved these for you, one piece at a time.'], ['🎈', 'The balloon string is tied in a knot only two people knew.'], ['🥤', 'A soda can with two straws. You always let them pick the flavor.'], ['📖', 'A picture book. A name in crayon inside the cover. The last letters are rubbed out.']];
+    const LURE = ['🔔', '🎒', '⭐', '🍎', '🧸', '🎠'];
+    const PSA = [d => `ATTENTION STUDENTS. RECESS IS INDOORS TODAY. PLEASE WALK. YOU ARE ${d} METERS FROM WHERE YOU STARTED.`, d => `STUDENT IN THE HALLWAY: YOU ARE NOT ON THE ATTENDANCE LIST. PLEASE KEEP MOVING.`, d => `LOST AND FOUND ITEMS BELONG TO: [STATIC]. PLEASE RETURN THEM TO: [STATIC].`, d => `IF YOU CAN HEAR THIS, YOU ARE STILL HERE. WE CAN SEE YOU. ${d} METERS.`];
+    const VL = {L: ["hey… it's me. i'm just down the hall, to the LEFT. walk LEFT. come find me.", "you left your coat with me. walk LEFT. please. i'm so close."], R: ["there you are. i'm just past the doors, to the RIGHT. walk RIGHT. hurry.", "don't turn around. walk RIGHT. i saved you a seat."], Z: ["you're so sleepy. pinch yourself. hit SPACE. again. again. harder."]};
+    // audio
+    let AC, nb;
+    function audio() {if (AC) return; try {AC = new (window.AudioContext || window.webkitAudioContext)(); const b = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++)d[i] = Math.random() * 2 - 1; nb = b; const s = AC.createBufferSource(); s.buffer = b; s.loop = true; const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900; const g = AC.createGain(); g.gain.value = .06; s.connect(f); f.connect(g); g.connect(AC.destination); s.start()} catch (e) {AC = null} }
+    function burst(fr, v, d) {if (!AC) return; const s = AC.createBufferSource(); s.buffer = nb; const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = fr; const g = AC.createGain(); g.gain.setValueAtTime(v, AC.currentTime); g.gain.exponentialRampToValueAtTime(.001, AC.currentTime + d); s.connect(f); f.connect(g); g.connect(AC.destination); s.start(); s.stop(AC.currentTime + d)}
+    function tone(f, d, v = .06) {if (!AC) return; const o = AC.createOscillator(), g = AC.createGain(); o.type = 'square'; o.frequency.value = f; g.gain.setValueAtTime(v, AC.currentTime); g.gain.exponentialRampToValueAtTime(.001, AC.currentTime + d); o.connect(g); g.connect(AC.destination); o.start(); o.stop(AC.currentTime + d)}
+    function ring() {for (let k = 0; k < 5; k++)setTimeout(() => tone(k % 2 ? 660 : 880, .25), k * 400)}
+    // input
+    addEventListener('keydown', e => {K[e.code] = 1; if (e.code == 'Space' || e.code.startsWith('Arrow')) e.preventDefault(); if (e.code == 'Enter' && S.mode != 'play') start()});
+    addEventListener('keyup', e => K[e.code] = 0);
+    C.addEventListener('pointerdown', () => {if (S.mode != 'play') start()});
+    [['bl', v => mL = v], ['br', v => mR = v], ['bp', v => mP = v], ['bu', v => mU = v], ['bd', v => mD = v]].forEach(([id, f]) => {const b = document.getElementById(id); b.addEventListener('pointerdown', e => {e.preventDefault(); if (S.mode != 'play') start(); else f(1)});['pointerup', 'pointerleave', 'pointercancel'].forEach(t => b.addEventListener(t, () => f(0)))});
+    function start() {audio(); S = {mode: 'play', x: 0, face: 1, hp: 3, aw: 100, got: 0, missions: 0, survived: 0, phase: 'day', t: 0, col: new Set(), lures: [], cmd: null, ringing: 0, callT: 6, lureT: 4, psaT: 3, psa: 0, lt: 7, flash: 0, hurt: 0, pinchCd: 0, still: 0, banner: null, bannerT: 0, mem: null, memT: 0, voice: '', voiceT: 0, psaMsg: '', psaMsgT: 0, shake: 0, red: 0, time: 0, walk: 0, spPrev: 0, lx: 0, fr: null, scare: 0, scareT: 14, prox: 0, hb: 0}}
+    const item = c => h(c * 7.3) < .62 ? {x: c * 240 + 50 + h(c * 3.1) * 140, l: (h(c * 11.3) - .5) * 1.5, i: Math.floor(h(c * 5.7) * 9)} : null;
+    function endGame(r, win) {S.mode = 'end'; S.reason = r; S.win = !!win}
+    function dawn() {
+      const s = S; s.survived++; s.phase = 'day'; s.t = 0; s.cmd = null; s.ringing = 0; s.lures = []; s.psaT = 6; s.fr = null; s.prox = 0; s.flash = 1; s.hp = Math.min(3, s.hp + 1); s.aw = Math.max(s.aw, 60); burst(600, .3, 1);
+      if (s.got >= 4 + s.missions) {s.missions++; s.got = 0; if (s.missions >= 5) return endGame('', true); s.banner = 'MISSION ' + s.missions + ' COMPLETE. YOU SURVIVED THE NIGHT.'} else s.banner = 'NOT ENOUGH. THE HALLWAY BEGINS AGAIN.'; s.bannerT = 3.5
+    }
+    function jump(hit) {
+      const s = S; s.scare = hit ? .8 : .35; s.scareHit = hit; burst(1500, .6, .8); tone(90, .6, .25); tone(1900, .3, .12); s.shake = .8; s.red = 1;
+      if (hit) {s.hp--; if (s.hp <= 0) return endGame('The friend found you.'); s.fr.x = s.x + 520 + Math.random() * 100; s.fr.l = (Math.random() - .5) * 1.4; s.mem = '"Found you. Do you remember me now?"'; s.memT = 3.5} else {s.voice = 'f̷o̷u̷n̷d̷ ̷y̷o̷u̷'; s.voiceT = 1.5; s.aw = Math.min(100, s.aw + 6)}
+    }
+    function update(dt) {
+      const s = S; s.time += dt; s.t += dt;
+      if (s.banner) {s.bannerT -= dt; if (s.bannerT <= 0) s.banner = null}
+      if (s.phase == 'day' && s.t >= DAY) {s.phase = 'night'; s.t = 0; s.callT = 6; s.lureT = 4; s.fr = {x: s.x + 520, l: 0}; s.scareT = 10; s.banner = 'NIGHT ' + (s.missions + 1) + ' BEGINS. THE LIGHTS ARE GOING OUT.'; s.bannerT = 3; burst(300, .4, 1.5)}
+      else if (s.phase == 'night' && s.t >= NIGHT) {dawn(); if (s.mode != 'play') return }
+      const night = s.phase == 'night';
+      const st = ((K.ArrowRight || K.KeyD || mR) ? 1 : 0) - ((K.ArrowLeft || K.KeyA || mL) ? 1 : 0), ax = ((K.ArrowUp || K.KeyW || mU) ? 1 : 0) - ((K.ArrowDown || K.KeyS || mD) ? .5 : 0);
+      const sp = (K.Space || mP) ? 1 : 0, pinch = sp && !s.spPrev; s.spPrev = sp;
+      s.x += ax * 150 * dt; s.lx = Math.max(-.85, Math.min(.85, s.lx + st * 1.1 * dt)); s.walk += (ax || st) ? dt * 10 : 0; s.still = (ax || st) ? 0 : s.still + dt;
+      s.pinchCd -= dt; s.hurt -= dt; let obeyed = false;
+      if (night) {
+        s.aw -= 1.7 * dt;
+        if (s.ringing > 0) {s.ringing -= dt; if (s.ringing <= 0) {const k = rnd(['L', 'R', 'Z']); s.cmd = {k, t: 6}; s.voice = rnd(VL[k]); s.voiceT = 6.5} }
+        else if (!s.cmd) {s.callT -= dt; if (s.callT <= 0) {s.ringing = 2; ring()} }
+        if (s.cmd) {
+          s.cmd.t -= dt; const k = s.cmd.k;
+          if (k == 'L') {s.lx -= .1 * dt; if (st < 0) obeyed = true}
+          if (k == 'R') {s.lx += .1 * dt; if (st > 0) obeyed = true}
+          if (k == 'Z' && pinch) obeyed = true;
+          if (s.cmd.t <= 0) {s.cmd = null; s.callT = 7 + Math.random() * 4; s.voice = '…click.'; s.voiceT = 1.5}
+        }
+        s.lureT -= dt; if (s.lureT <= 0) {s.lureT = 5 + Math.random() * 3; s.lures.push({x: s.x + 300 + Math.random() * 350, l: (Math.random() - .5) * 1.5, e: rnd(LURE), t: 16})}
+        for (const l of s.lures) {l.t -= dt; const d = l.x - s.x, dl = (l.l - s.lx) * 130, dd = Math.hypot(d, dl); if (dd < 170) {s.aw -= 12 * (1 - dd / 170) * dt; s.x += Math.sign(d) * 22 * dt; s.lx += Math.sign(dl) * .1 * dt} if (dd < 30) {s.aw -= 25; l.t = 0; s.red = .6; s.mem = 'You remember recess. You almost stayed.'; s.memT = 2.5; tone(300, .4)} }
+        s.lures = s.lures.filter(l => l.t > 0);
+        if (s.fr) {
+          const d = s.fr.x - s.x, ad = Math.abs(d); s.fr.x -= Math.sign(d) * ((s.cmd ? 42 : 14) + s.missions * 4) * dt; s.fr.l += Math.sign(s.lx - s.fr.l) * .1 * dt; const dd = Math.hypot(ad, (s.fr.l - s.lx) * 130); s.prox = Math.max(0, 1 - dd / 360);
+          if (dd < 40 && s.scare <= 0) jump(true);
+          s.hb -= dt; if (s.prox > .15 && s.hb <= 0) {s.hb = 1.1 - s.prox * .7; tone(55, .18, .2)}
+          s.aw -= s.prox * 4 * dt
+        }
+        s.scareT -= dt; if (s.scareT <= 0) {s.scareT = 12 + Math.random() * 8; if (s.scare <= 0) jump(false)}
+      } else {
+        s.aw = Math.min(100, s.aw + 3 * dt);
+        s.psaT -= dt; if (s.psaT <= 0) {s.psaT = 13; s.psaMsg = rnd(PSA)(Math.floor(Math.abs(s.x) / 10)); s.psaMsgT = 5; s.psa = 5; burst(3000, .15, .6)}
+        if (s.psa > 0) {s.psa -= dt; if (s.still > 1.5) {s.aw -= 4 * dt; s.shake = Math.max(s.shake, .1)} }
+      }
+      if (obeyed) {if (s.hurt <= 0) {s.hp--; s.hurt = 1.2; s.red = 1; s.shake = .5; s.mem = "It hurt. Don't listen."; s.memT = 2; burst(2000, .2, .3); if (s.hp <= 0) return endGame('You followed the voice.')} }
+      else if (pinch && s.pinchCd <= 0) {s.aw = Math.min(100, s.aw + 20); s.pinchCd = 1.2; tone(200, .08)}
+      const c0 = Math.floor((s.x - 40) / 240);
+      for (let c = c0 - 1; c <= c0 + 2; c++) {const it = item(c); if (it && !s.col.has(c) && Math.abs(it.x - s.x) < 28 && Math.abs(it.l - s.lx) < .35) {s.col.add(c); s.got++; s.aw = Math.min(100, s.aw + 12); s.mem = ITEMS[it.i][1]; s.memT = 4.5; tone(1200, .1); tone(1600, .12)} }
+      s.lt -= dt; if (s.lt <= 0) {s.lt = 6 + Math.random() * 7; s.flash = 1; burst(200, .5, 2)}
+      s.flash = Math.max(0, s.flash - dt * 1.6); s.scare -= dt; s.shake -= dt; s.red -= dt * 1.5; s.memT -= dt; s.voiceT -= dt; s.psaMsgT -= dt;
+      if (s.aw <= 0) endGame('You fell asleep in the hallway.')
+    }
+    // drawing
+    const SC = document.createElement('canvas'); SC.width = W; SC.height = H; {const q = SC.getContext('2d'); q.fillStyle = 'rgba(0,0,0,.09)'; for (let y = 0; y < H; y += 4)q.fillRect(0, y, W, 1)}
+    function noise(a) {X.fillStyle = 'rgba(200,200,200,.28)'; const n = a * 160; for (let i = 0; i < n; i++)X.fillRect(Math.random() * W, Math.random() * H, Math.random() * 40 + 2, 2)}
+    function lines(t, mw) {X.font = '14px "Courier New"'; const o = []; let l = ''; for (const w of t.split(' ')) {if (X.measureText(l + ' ' + w).width > mw && l) {o.push(l); l = w} else l = l ? l + ' ' + w : w} o.push(l); return o}
+    function boxes(list) {let y = H - 12; for (const [t, c] of list.reverse()) {const ls = lines(t, 700), hh = ls.length * 18 + 10; y -= hh; X.fillStyle = 'rgba(0,0,0,.65)'; X.fillRect(40, y, 720, hh); X.fillStyle = c; X.textAlign = 'center'; X.font = '14px "Courier New"'; ls.forEach((l, i) => X.fillText(l, 400, y + 19 + i * 18)); y -= 6} }
+    const gl = t => t.split('').map(c => Math.random() < .02 && c != ' ' ? '#' : c).join('');
+    const F = 380; let CX = 0, CH = 60;
+    const P = (x, y, z) => [400 + (x - CX) * F / z, 250 - (y - CH) * F / z];
+    function quad(a, b, c, d, f) {X.fillStyle = f; X.beginPath(); X.moveTo(a[0], a[1]); X.lineTo(b[0], b[1]); X.lineTo(c[0], c[1]); X.lineTo(d[0], d[1]); X.closePath(); X.fill()}
+    const shade = (r, g, b, f) => `rgb(${Math.min(255, r * f) | 0},${Math.min(255, g * f * .97) | 0},${Math.min(255, b * f * 1.06) | 0})`;
+    function spr(x, l, y) {const Z = x - S.x + 30; if (Z < 16 || Z > 2600) return null; const p = P(l * 130, y, Z); return {sx: p[0], sy: p[1], k: F / Z, Z}}
+    let FOG = 2600, FL = 0;
+    function world() {
+      const s = S, t = s.time; CX = Math.max(-.85, Math.min(.85, s.lx)) * 130; CH = 62 + Math.sin(s.walk) * 1.6;
+      const dk = s.phase == 'night' ? 1 : Math.max(0, (s.t - (DAY - 5)) / 5); FOG = 2600 - dk * (2600 - (240 + s.aw * 3)); FL = s.flash * .5;
+      X.fillStyle = '#07090d'; X.fillRect(0, 0, W, H);
+      const g0 = Math.floor(s.x / 80);
+      for (let g = g0 + 32; g >= g0 - 1; g--) {
+        const z0 = Math.max(14, g * 80 - s.x + 30), z1 = g * 80 - s.x + 110; if (z1 <= 14) continue;
+        const f = Math.max(.04, Math.min(1, 1.15 - (z0 + z1) / 2 / FOG)) + FL;
+        for (let q = 0; q < 2; q++) {const xa = -150 + q * 150; quad(P(xa, 0, z0), P(xa + 150, 0, z0), P(xa + 150, 0, z1), P(xa, 0, z1), ((g + q) & 1) ? shade(205, 200, 175, f) : shade(168, 163, 142, f))}
+        quad(P(-150, 170, z0), P(150, 170, z0), P(150, 170, z1), P(-150, 170, z1), shade(214, 220, 196, f));
+        const m = ((g % 4) + 4) % 4;
+        for (const sd of [-150, 150]) {
+          quad(P(sd, 0, z0), P(sd, 170, z0), P(sd, 170, z1), P(sd, 0, z1), shade(169, 184, 154, f));
+          quad(P(sd, 0, z0), P(sd, 14, z0), P(sd, 14, z1), P(sd, 0, z1), shade(120, 132, 110, f));
+          const win = sd < 0 ? m == 1 : m == 3;
+          if (win) {
+            const w0 = z0 + 8, w1 = z1 - 8; quad(P(sd, 55, w0), P(sd, 145, w0), P(sd, 145, w1), P(sd, 55, w1), s.flash > .05 ? shade(230, 236, 255, Math.min(1.4, .3 + s.flash)) : shade(27, 37, 64, Math.max(.5, f)));
+            X.strokeStyle = 'rgba(170,190,230,' + .4 * Math.min(1, f) + ')'; X.lineWidth = 1; for (let i = 0; i < 4; i++) {const zz = w0 + Math.random() * (w1 - w0), p = P(sd, 60 + Math.random() * 80, zz); X.beginPath(); X.moveTo(p[0], p[1]); X.lineTo(p[0], p[1] + 14 * F / zz); X.stroke()}
+          }
+          else if (g % 12 == 5 && sd > 0) {quad(P(sd, 70, z0 + 10), P(sd, 120, z0 + 10), P(sd, 120, z1 - 10), P(sd, 70, z1 - 10), shade(60, 90, 60, f * (1 + .5 * Math.sin(t * 20))))}
+          else if (h(g * 1.7 + sd) < .6) {quad(P(sd, 20, z0 + 8), P(sd, 150, z0 + 8), P(sd, 150, z1 - 8), P(sd, 20, z1 - 8), shade(95, 134, 163, f)); quad(P(sd, 60, z0 + 8), P(sd, 64, z0 + 8), P(sd, 64, z1 - 8), P(sd, 60, z1 - 8), shade(60, 90, 112, f))}
+        }
+        if (g % 2 == 0) {
+          const on = h(g * 2.3 + Math.floor(t * (h(g) > .85 ? 10 : .5))) > .12; quad(P(-32, 170, z0 + 18), P(32, 170, z0 + 18), P(32, 170, z0 + 62), P(-32, 170, z0 + 62), on ? shade(250, 255, 216, f + .5) : shade(120, 125, 110, f));
+          if (on && z0 < 700) {const p = P(0, 150, z0 + 40), r = 140 * F / (z0 + 40), gr = X.createRadialGradient(p[0], p[1], 2, p[0], p[1], r); gr.addColorStop(0, 'rgba(240,255,200,.18)'); gr.addColorStop(1, 'rgba(240,255,200,0)'); X.fillStyle = gr; X.fillRect(p[0] - r, p[1] - r, r * 2, r * 2)}
+        }
+      }
+      X.fillStyle = 'rgba(20,40,80,.15)'; X.fillRect(0, 0, W, H);
+      const c0 = Math.floor(s.x / 240), L = [];
+      for (let c = c0 - 1; c < c0 + 12; c++) {const it = item(c); if (it && !s.col.has(c)) L.push({x: it.x, l: it.l, i: it.i, c})}
+      L.sort((a, b) => b.x - a.x);
+      for (const o of L) {
+        const p = spr(o.x, o.l, 14 + Math.sin(t * 2 + o.c) * 3), q = spr(o.x, o.l, 0); if (!p) continue; const f = Math.max(.12, Math.min(1, 1.15 - p.Z / FOG)) + FL;
+        X.fillStyle = 'rgba(0,0,0,.3)'; X.beginPath(); X.ellipse(q.sx, q.sy, 16 * p.k, 4 * p.k, 0, 0, 7); X.fill();
+        X.globalAlpha = Math.min(1, f); X.font = Math.max(5, 34 * p.k | 0) + 'px serif'; X.textAlign = 'center'; X.fillStyle = '#fff'; X.fillText(ITEMS[o.i][0], p.sx, p.sy);
+        X.globalAlpha = Math.min(1, f) * (.5 + .5 * Math.sin(t * 5 + o.c)); X.font = Math.max(4, 18 * p.k | 0) + 'px serif'; X.fillText('✦', p.sx + 20 * p.k, p.sy - 34 * p.k); X.globalAlpha = 1
+      }
+      if (s.fr) {const p = spr(s.fr.x, s.fr.l, 0); if (p) {const f = Math.max(0, Math.min(1, 1.15 - p.Z / FOG)), j = () => (Math.random() - .5) * (2 + s.prox * 5); X.save(); X.globalAlpha = f; X.translate(p.sx + j() * p.k, p.sy); X.scale(p.k * 1.3, p.k * 1.3); X.fillStyle = '#d9d9e6'; X.fillRect(-12, -70, 24, 70); X.fillRect(-20, -66, 7, 52); X.fillRect(13, -66, 7, 52); X.beginPath(); X.arc(0, -82, 13, 0, 7); X.fill(); X.fillStyle = '#000'; X.beginPath(); X.ellipse(-5, -84, 3, 5, 0, 0, 7); X.ellipse(5, -84, 3, 5, 0, 0, 7); X.fill(); X.fillRect(-6, -76, 12, 2); X.restore()} }
+    }
+    function screen(title, lns, foot) {const T = performance.now() / 1000; X.fillStyle = '#0a0e14'; X.fillRect(0, 0, W, H); noise(.6); X.textAlign = 'center'; X.fillStyle = '#e8ffd0'; X.font = 'bold 34px "Courier New"'; X.fillText(title, 400 + Math.sin(T * 9) * (Math.random() < .05 ? 4 : 0), 90); let y = 140; for (const [t, c] of lns) {X.fillStyle = c; for (const l of lines(t, 640)) {X.font = '14px "Courier New"'; X.fillText(l, 400, y); y += 20} y += 8} X.fillStyle = '#ff9ad5'; X.font = '16px "Courier New"'; X.globalAlpha = .6 + .4 * Math.sin(T * 3); X.fillText(foot, 400, H - 30); X.globalAlpha = 1; X.drawImage(SC, 0, 0)}
+    function draw() {
+      X.save(); X.clearRect(0, 0, W, H); const s = S; if (S.mode != 'play') C.style.filter = 'none';
+      if (s.mode == 'title') {screen('THE INFINITE INDOOR RECESS', [["It is recess, but the storm won't stop. Someone's things are scattered along this hallway, and you can't remember whose.", '#cfe'], ["Move with W (forward) and A/D (strafe), or the arrow keys. Collect the things with a small ✦ sparkle. Press SPACE to pinch yourself awake.", '#cfe'], ["When the lights go out, a friend will call and tell you what to do. Every command hurts. Never do what it says. Warm, pulsing glows are not real: stay away from them.", '#ff9ad5'], ["Each night has a mission: collect enough items. Finish 5 missions. Stay awake.", '#e8ff8a']], 'PRESS ENTER OR TAP TO BEGIN'); X.restore(); return }
+      if (s.mode == 'end') {const r = s.survived; screen(s.win ? 'YOU REMEMBERED' : 'THE HALLWAY KEEPS YOU', s.win ? [["The name in the picture book was yours. Nobody forgot the friend but you. The storm finally stops.", '#e8ff8a'], ['Nights survived: ' + r, '#cfe']] : [[s.reason, '#ff9ad5'], ['Nights survived: ' + r + '   Missions completed: ' + s.missions + '/5', '#cfe'], [r == 0 ? 'You never made it past the first bell.' : r < 3 ? 'A faint memory.' : r < 5 ? 'The hallway knows you now.' : 'So close to home.', '#cfe']], 'PRESS ENTER OR TAP TO TRY AGAIN'); X.restore(); return }
+      const sh = s.shake > 0 ? s.shake * 8 : 0; X.translate((Math.random() - .5) * sh, (Math.random() - .5) * sh); if (s.prox > .2) {X.translate(400, 225); X.rotate(Math.sin(s.time * 1.7) * s.prox * .05); X.translate(-400, -225)}
+      world();
+      const dark = s.phase == 'night' ? 1 : Math.max(0, (s.t - (DAY - 5)) / 5);
+      if (dark > 0) {const r = 70 + s.aw - s.prox * 35, a = .97 * dark * (1 - s.flash * .6), g = X.createRadialGradient(400, 250, 8, 400, 250, r); g.addColorStop(0, 'rgba(0,0,10,0)'); g.addColorStop(.6, 'rgba(0,0,10,' + a * .6 + ')'); g.addColorStop(1, 'rgba(0,0,10,' + a + ')'); X.fillStyle = g; X.fillRect(0, 0, W, H)}
+      if (s.phase == 'night') {
+        const t = s.time; X.globalCompositeOperation = 'lighter';
+        for (const l of s.lures) {const p = spr(l.x, l.l, 30); if (!p) continue; const r = Math.max(4, (60 + 12 * Math.sin(t * 3)) * p.k), g = X.createRadialGradient(p.sx, p.sy, 2, p.sx, p.sy, r); g.addColorStop(0, 'rgba(255,170,90,.55)'); g.addColorStop(1, 'rgba(255,120,160,0)'); X.fillStyle = g; X.fillRect(p.sx - r, p.sy - r, r * 2, r * 2)}
+        X.globalCompositeOperation = 'source-over';
+        for (const l of s.lures) {const p = spr(l.x, l.l, 30); if (!p) continue; X.globalAlpha = Math.min(1, l.t); X.font = Math.max(6, 36 * p.k | 0) + 'px serif'; X.textAlign = 'center'; X.fillText(l.e, p.sx, p.sy + 8 * p.k)} X.globalAlpha = 1;
+        const c0 = Math.floor(s.x / 240); for (let c = c0; c < c0 + 12; c++) {const it = item(c); if (!it || s.col.has(c)) continue; const p = spr(it.x, it.l, 30); if (!p || p.Z < 150) continue; X.fillStyle = 'rgba(255,255,255,' + (.25 + .25 * Math.sin(t * 6 + c)) + ')'; X.font = Math.max(5, 16 * p.k | 0) + 'px serif'; X.textAlign = 'center'; X.fillText('✦', p.sx, p.sy)}
+        if (s.fr) {const p = spr(s.fr.x, s.fr.l, 112); if (p && p.Z < 700) {X.fillStyle = 'rgba(255,255,255,' + (.6 + .4 * Math.sin(t * 9)) + ')'; const r = Math.max(1.5, 3 * p.k); X.beginPath(); X.arc(p.sx - 6 * p.k, p.sy, r, 0, 7); X.arc(p.sx + 6 * p.k, p.sy, r, 0, 7); X.fill()} }
+      }
+      if (s.aw < 35) {const lid = (1 - s.aw / 35) * H * .45 * (.6 + .4 * Math.sin(s.time * 3)); X.fillStyle = '#000'; X.fillRect(0, 0, W, lid); X.fillRect(0, H - lid, W, lid)}
+      if (s.red > 0) {X.fillStyle = 'rgba(200,0,0,' + s.red * .35 + ')'; X.fillRect(0, 0, W, H)}
+      if (s.flash > 0) {X.fillStyle = 'rgba(255,255,255,' + s.flash * .1 + ')'; X.fillRect(0, 0, W, H)}
+      noise(Math.max(s.psa > 0 ? .5 : 0, s.ringing > 0 ? .7 : 0, s.voiceT > 0 ? .4 : 0) + .03); X.drawImage(SC, 0, 0);
+      if (s.prox > .3) {X.globalAlpha = s.prox * .4; X.drawImage(C, Math.sin(s.time * 4) * s.prox * 12, 0); X.globalAlpha = 1}
+      // HUD
+      X.textAlign = 'left'; X.font = '20px "Courier New"'; X.fillStyle = '#ff5a6e'; X.fillText('♥'.repeat(s.hp) + '♡'.repeat(3 - s.hp), 14, 28);
+      X.fillStyle = 'rgba(0,0,0,.5)'; X.fillRect(14, 38, 120, 10); X.fillStyle = s.aw < 35 ? '#ff5a6e' : '#7fe0ff'; X.fillRect(14, 38, 120 * Math.max(0, s.aw) / 100, 10);
+      X.font = '13px "Courier New"'; X.fillStyle = '#fff'; X.fillText('awake', 140, 47);
+      const q = 4 + s.missions; X.fillText('Mission ' + (s.missions + 1) + '/5   items ' + s.got + '/' + q + (s.got >= q ? ' ✓' : ''), 14, 68);
+      X.textAlign = 'right'; X.fillText((s.phase == 'night' ? 'NIGHT ' : 'DAY ') + (s.missions + 1) + '  ' + Math.ceil((s.phase == 'night' ? NIGHT : DAY) - s.t) + 's', W - 14, 28);
+      if (s.ringing > 0 && Math.floor(s.time * 6) % 2) {X.textAlign = 'center'; X.font = 'bold 22px "Courier New"'; X.fillStyle = '#ff9ad5'; X.fillText('☎ RINGING…', 400, 110)}
+      if (s.banner) {X.fillStyle = 'rgba(0,0,0,.7)'; X.fillRect(0, 170, W, 50); X.textAlign = 'center'; X.font = 'bold 20px "Courier New"'; X.fillStyle = '#e8ff8a'; X.fillText(s.banner, 400, 202)}
+      const L = []; if (s.psaMsgT > 0) L.push(['PSA ▸ ' + s.psaMsg + (s.psa > 0 && s.still > 1.5 ? ' KEEP MOVING.' : ''), '#e8ff8a']); if (s.voiceT > 0) L.push([gl(s.voice), '#ff9ad5']); if (s.memT > 0) L.push([s.mem, '#fff']); if (L.length) boxes(L);
+      if (s.scare > 0) {C.style.filter = 'none'; const j = () => (Math.random() - .5) * 14; X.fillStyle = '#000'; X.fillRect(0, 0, W, H); X.save(); X.translate(400 + j(), 225 + j()); const z = 1 + (.8 - s.scare) * .8; X.scale(z, z); X.fillStyle = '#e9e9f2'; X.beginPath(); X.ellipse(0, 0, 120, 170, 0, 0, 7); X.fill(); X.fillStyle = '#000'; X.beginPath(); X.ellipse(-45, -40, 22, 34, 0, 0, 7); X.ellipse(45, -40, 22, 34, 0, 0, 7); X.fill(); X.beginPath(); X.moveTo(-60, 60); for (let i = 0; i <= 12; i++)X.lineTo(-60 + i * 10, i % 2 ? 110 : 80); X.fill(); X.restore(); noise(1); if (s.scareHit) {X.fillStyle = '#f33'; X.font = 'bold 40px "Courier New"'; X.textAlign = 'center'; X.fillText('FOUND YOU', 400, 430)} }
+      else {const b = s.phase == 'night' ? s.prox * 7 : 0; C.style.filter = b > .3 ? 'blur(' + b.toFixed(1) + 'px) contrast(1.2)' : 'none'}
+      X.restore()
+    }
+    let last = performance.now();
+    function loop(n) {const dt = Math.min(.05, (n - last) / 1000); last = n; if (S.mode == 'play') update(dt); draw(); requestAnimationFrame(loop)}
+    requestAnimationFrame(loop);
+  </script>
+</body>
+
+</html>
